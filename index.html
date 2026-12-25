@@ -8,9 +8,12 @@
 /* ═══════════ THEME (same layout metrics as the frog edition) ═══════════ */
 :root{
   --bg:#0b1c30; --panel:#102842; --gold:#ffd600; --cyan:#4cc9ff;
-  /* --bw / --cw are recomputed at runtime so the 5x3 board always fits the window */
+  /* --bw / --cw / --ch / --ar are recomputed at runtime: the board goes full-bleed
+     and the cards grow to fill every pixel that is left below the chrome */
   --bw: min(1560px, max(320px, calc((100vh - 330px) * 2.1)));
   --cw: calc((var(--bw) - 40px) / 5);
+  --ch: calc(var(--cw) * .75);   /* real card height, set by fitBW */
+  --ar: 4/3;                     /* real card aspect, set by fitBW */
   --reserve: 180px;
 }
 @media (max-width:900px){
@@ -91,7 +94,7 @@ option{background:#0e2a47;color:#eaf3ff}
 /* ═══════════ BOARD 5 × 3 ═══════════ */
 .board{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
 @media (max-width:900px){ .board{gap:5px} }
-.card{position:relative;aspect-ratio:4/3;perspective:900px;cursor:pointer}
+.card{position:relative;aspect-ratio:var(--ar);perspective:900px;cursor:pointer}
 .card.locked{cursor:default}
 .card-inner{
   position:absolute;inset:0;transform-style:preserve-3d;
@@ -110,25 +113,25 @@ option{background:#0e2a47;color:#eaf3ff}
   background:linear-gradient(160deg,#fdba74 0%,#fb923c 50%,#ea580c 100%);
   color:#431407;border-color:#ffedd5;box-shadow:0 4px 0 #c2410c;
 }
-.back .num{font-size:clamp(16px,calc(var(--cw)*.42),42px);font-weight:900;line-height:1}
-.back .pick{font-size:clamp(9px,calc(var(--cw)*.14),17px);font-weight:800;font-style:italic;opacity:.85}
+.back .num{font-size:clamp(16px,calc(var(--cw)*.42),60px);font-weight:900;line-height:1}
+.back .pick{font-size:clamp(9px,calc(var(--cw)*.14),22px);font-weight:800;font-style:italic;opacity:.85}
 /* ── word face ── */
 .front{transform:rotateY(180deg);background:#17191d;border-color:#cbd5e1;color:#fff}
 .front.q{border-color:var(--gold);box-shadow:0 0 12px rgba(255,214,0,.35) inset}
-.word{font-size:clamp(12px,calc(var(--cw)/5),34px);font-weight:900;line-height:1.05;
+.word{font-size:clamp(10px,calc(var(--cw)/6),46px);font-weight:900;line-height:1.05;
   overflow-wrap:break-word;word-break:normal;hyphens:auto;max-width:100%}
-.tag{position:absolute;top:4px;left:6px;font-size:clamp(8px,calc(var(--cw)*.1),13px);
+.tag{position:absolute;top:4px;left:6px;font-size:clamp(8px,calc(var(--cw)*.1),16px);
   font-weight:800;color:#9fd8ff;letter-spacing:.5px}
 /* points badge on word cards (top-left slot — actions use it for their emoji) */
-.pts{position:absolute;top:4px;left:5px;font-size:clamp(8px,calc(var(--cw)*.13),15px);
+.pts{position:absolute;top:4px;left:5px;font-size:clamp(8px,calc(var(--cw)*.13),20px);
   font-weight:900;color:#ffd600;background:rgba(255,214,0,.12);border:1px solid rgba(255,214,0,.6);
   border-radius:7px;padding:0 4px;line-height:1.35;letter-spacing:.2px}
-.act-emoji{font-size:clamp(16px,calc(var(--cw)*.3),38px);line-height:1}
-.act-name{font-size:clamp(9px,calc(var(--cw)*.12),15px);font-weight:900;line-height:1.1;overflow-wrap:anywhere}
+.act-emoji{font-size:clamp(16px,calc(var(--cw)*.3),52px);line-height:1}
+.act-name{font-size:clamp(9px,calc(var(--cw)*.12),20px);font-weight:900;line-height:1.1;overflow-wrap:anywhere}
 .tag svg,.act-emoji svg{width:1em;height:1em;display:block}
 .tag svg{width:1.15em;height:1.15em}
 .sico svg{width:1.05em;height:1.05em;display:inline-block;vertical-align:-0.16em}
-.tick{position:absolute;top:3px;right:6px;font-size:clamp(11px,calc(var(--cw)*.18),22px);display:none}
+.tick{position:absolute;top:3px;right:6px;font-size:clamp(11px,calc(var(--cw)*.18),28px);display:none}
 /* completed cards: change background/color directly (no filter/opacity, frame stays vivid) */
 .card.done .front{background:#0a0b0d;border-color:#8f98a5;color:#cfd6de;box-shadow:none}
 .card.done.act .front{background:#22262c;border-color:#6b7482;color:#a8b1bc;box-shadow:none}
@@ -557,10 +560,27 @@ function buildPlayers(){
   });
 }
 /* long words get a smaller clamp so they never break mid-word */
-function wordSize(en){
-  const d = en.length <= 6 ? 4.6 : en.length <= 9 ? 6 : en.length <= 13 ? 7 :
-            en.length <= 18 ? 8.5 : en.length <= 24 ? 10 : 12;
-  return "clamp(10px, calc(var(--cw)/"+d+"), 34px)";
+/* word text is sized from the REAL card box (measured), so long idioms never
+   spill out of the card on any screen: shrink until lines*lineheight fits */
+function wordFit(el){
+  const card = el.closest(".card");
+  if(!card) return;
+  const cw = card.clientWidth, ch = card.clientHeight;
+  if(!cw || !ch) return;
+  const en = el.textContent, n = en.length;
+  const d = n <= 6 ? 4.6 : n <= 9 ? 6 : n <= 13 ? 7 : n <= 18 ? 8.5 : n <= 24 ? 10 : 12;
+  const tw = Math.max(20, cw - 12);            /* face padding 6px per side */
+  const th = Math.max(14, ch - 20);            /* face padding + a little air */
+  let f = Math.min(tw / d, 46);
+  for(let i = 0; i < 16 && f > 8; i++){
+    const lines = Math.max(1, Math.ceil(n * 0.52 * f / tw - 0.05));
+    if(lines * 1.1 * f <= th) break;
+    f *= 0.95;
+  }
+  el.style.fontSize = Math.max(8, f).toFixed(1) + "px";
+}
+function fitWords(){
+  document.querySelectorAll(".board .word").forEach(wordFit);
 }
 function buildBoard(){
   boardEl.innerHTML = "";
@@ -573,13 +593,14 @@ function buildBoard(){
         '<div class="face front">' +
           (c.type==="word" ? '<div class="pts">⭐'+c.pts+'</div>' : '<div class="tag">'+c.emoji+'</div>') +
           (c.type==="word"
-            ? '<div class="word" style="font-size:'+wordSize(c.en)+'">'+esc(c.en)+'</div>'
+            ? '<div class="word">'+esc(c.en)+'</div>'
             : '<div class="act-emoji">'+c.emoji+'</div><div class="act-name">'+esc(c.label)+'</div>') +
           '<div class="tick">✓</div>' +
         '</div>' +
       '</div>';
     boardEl.appendChild(d);
   });
+  boardEl.querySelectorAll(".word").forEach(wordFit);   /* size text to the real card box */
 }
 function updateScoreboard(popIdx){
   const max = Math.max.apply(null, TEAMS.map(t=>t.score));
@@ -879,21 +900,35 @@ function fitBW(iter){
   const above  = board.offsetTop;                                  /* topbar + scoreboard + status */
   const reserve = window.innerWidth <= 900 ? 225 : 180;            /* tallest answer-bar state + safety */
   const avail = window.innerHeight - above - reserve - 4;          /* room left for the board */
-  /* boardH = rows * 0.75 * cardW + (rows-1)*gap  <=  avail  ->  solve for board width */
-  const bwFromH = ((avail - (rows-1)*gap) * cols) / (0.75 * rows) + (cols-1)*gap;
-  const bwMax = Math.min(1560, document.documentElement.clientWidth - 16);
-  const bw = Math.max(320, Math.min(bwMax, bwFromH));
-  const cw = (bw - (cols-1)*gap) / cols;
+  const availRow = (avail - (rows-1)*gap) / rows;                 /* tallest cell that still fits */
+  /* FULL-BLEED: the board spans the whole screen width and fills the height
+     that is left below the chrome. Cards stay at most square (never portrait),
+     and on very short windows the board narrows instead of making strips. */
+  const contentW = document.documentElement.clientWidth - 16;      /* body padding 8px per side */
+  let bw = Math.max(320, contentW);
+  let effW = Math.min(bw, contentW);                               /* what the board really is */
+  let cw = (effW - (cols-1)*gap) / cols;
+  if(availRow > 0 && cw > availRow * 2.6){                         /* window too short for full width */
+    cw = Math.max(40, availRow * 2.6);
+    bw = cw*cols + (cols-1)*gap;
+    effW = bw;
+  }
+  const ch = Math.max(20, Math.min(availRow, cw));                 /* fill height, cap at square */
+  const ar = (cw / ch).toFixed(4);
   const root = document.documentElement.style;
   const prevBw = root.getPropertyValue("--bw");
+  const prevAr = root.getPropertyValue("--ar");
   const nextBw = Math.round(bw) + "px";
   root.setProperty("--bw", nextBw);
   root.setProperty("--cw", Math.round(cw) + "px");
+  root.setProperty("--ch", Math.round(ch) + "px");
+  root.setProperty("--ar", ar);
   root.setProperty("--reserve", reserve + "px");
+  fitWords();                                                       /* re-fit text to the new card box */
   /* the chrome above the board can change after this run (voice list loads later,
      topbar re-wraps): re-measure until settled. Hard cap = no endless loop. */
   const nowAbove = board.offsetTop;                                /* forces reflow */
-  if(iter < 6 && (prevBw !== nextBw || Math.abs(nowAbove - above) >= 1)){
+  if(iter < 6 && (prevBw !== nextBw || prevAr !== ar || Math.abs(nowAbove - above) >= 1)){
     requestAnimationFrame(()=>fitBW(iter + 1));
   }
 }
